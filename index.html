@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sonitrol Orlando Office</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@500;700&family=Red+Hat+Text:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: practical team tool, calm and quick to read.
+   IDEA: a seating board by the office door: each day a column of 7 chairs.
+   PICTURE: the week itself, every day showing its 7 seats filling up.
+   COLOUR and TYPE: Sonitrol navy #101925 band, white panels, Sonitrol red #BA0C2F for "you" and full days; Red Hat Display + Text.
+   LAYOUT: title band, week switcher, five day columns (stacked on phones), then "your days". */
+:root{color-scheme:light dark;
+--bg:light-dark(#f3f4f6,#0a0f17);--band:#101925;--panel:light-dark(#fff,#151e2c);
+--ink:light-dark(#101925,#eceef2);--mute:light-dark(#5b6472,#a3abb8);--line:light-dark(#dcdfe5,#2a3445);
+--seat:light-dark(#e4e7ec,#232d3d);--taken:light-dark(#101925,#c3c9d3);--acc:#ba0c2f;--accs:light-dark(#fbe7eb,#3d0d18)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Red Hat Text",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(24px,4vw,48px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+header{background:var(--band);color:#fff}
+header{border-bottom:5px solid var(--acc)}
+.logo{display:block;width:clamp(160px,22vw,220px);height:auto;color:#fff;margin-bottom:14px}
+header .wrap{display:flex;flex-wrap:wrap;gap:16px 32px;align-items:end;justify-content:space-between}
+h1{font:700 clamp(32px,5vw,48px)/1.05 "Red Hat Display",sans-serif;margin:0;text-wrap:balance}
+header p{margin:8px 0 0;color:#b9c0cc;max-width:60ch}
+.nav{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.nav b{font:600 17px "Red Hat Display",sans-serif;min-width:13ch;text-align:center}
+button{font:600 16px "Red Hat Text",sans-serif;min-height:44px;border-radius:10px;border:0;cursor:pointer;padding:0 16px}
+button:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+button:disabled{cursor:not-allowed;opacity:.55}
+.ghost{background:#ffffff1f;color:#fff}.ghost:hover{background:#ffffff33}
+main.band{padding-top:24px}
+#status{min-height:24px;margin:0 0 12px;color:var(--mute);font-size:14px}
+#status.err{color:var(--acc)}
+.week{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:14px}
+.day{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:12px}
+.day.today{box-shadow:inset 0 0 0 2px var(--taken)}
+.day.past{opacity:.6}
+.dh{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.dh h2{font:700 20px/1.1 "Red Hat Display",sans-serif;margin:0}
+.dh span{font-size:14px;color:var(--mute);white-space:nowrap}
+.seats{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px}
+.seat{aspect-ratio:1;border-radius:6px 6px 3px 3px;background:var(--seat);position:relative}
+.seat.t{background:var(--taken)}
+.seat.me{background:var(--acc)}
+.count{font:700 28px/1 "Red Hat Display",sans-serif}
+.count small{font:500 14px "Red Hat Text",sans-serif;color:var(--mute);margin-left:4px}
+.day.full .count{color:var(--acc)}
+.who{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px;font-size:15px;flex:1}
+.who li{display:flex;gap:8px;align-items:center;overflow-wrap:anywhere}
+.who li::before{content:"";flex:none;width:8px;height:8px;border-radius:50%;background:var(--taken)}
+.who li.empty::before{display:none}
+.who li.me{font-weight:600}.who li.me::before{background:var(--acc)}
+.who .x{margin-left:auto;min-height:32px;padding:0 8px;font-size:13px;background:transparent;color:var(--mute);border:1px solid var(--line)}
+.empty{color:var(--mute);font-size:14px}
+.book{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:48px;background:var(--acc);color:#fff;font-size:17px;box-shadow:0 3px 0 #8a0923,0 6px 14px #ba0c2f40;cursor:pointer}
+.book::before{content:"+";font:700 22px/1 "Red Hat Display",sans-serif}
+.book:hover:not(:disabled){filter:brightness(1.08);transform:translateY(-1px);box-shadow:0 4px 0 #8a0923,0 10px 20px #ba0c2f55}
+.book:active:not(:disabled){transform:translateY(2px);box-shadow:0 1px 0 #8a0923}
+.book:disabled{background:var(--seat);color:var(--mute);box-shadow:none;opacity:1}.book:disabled::before{content:none}
+.cancel{background:var(--accs);color:var(--acc)}
+.form{display:flex;flex-direction:column;gap:8px}
+.form label{font-weight:600;font-size:15px}
+.form input{font:16px "Red Hat Text",sans-serif;min-height:44px;padding:0 12px;border-radius:10px;border:2px solid var(--line);background:var(--bg);color:var(--ink)}
+.form input:focus{outline:none;border-color:var(--acc)}
+.form .row{display:flex;gap:8px}.form .row button{flex:1}
+.save{background:var(--acc);color:#fff}.plain{background:transparent;color:var(--mute);border:1px solid var(--line)}
+.mine{margin-top:32px}
+.mine h2{font:700 24px "Red Hat Display",sans-serif;margin:0 0 10px}
+.mine ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:8px}
+.mine li{background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:8px 14px;font-weight:500;white-space:nowrap}
+.note{font-size:13px;color:var(--mute);margin-top:28px}
+@media(max-width:900px){.week{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.week{grid-template-columns:minmax(0,1fr)}.nav{width:100%}.nav b{flex:1}}
+@media(prefers-reduced-motion:no-preference){.seat{transition:background .25s}}
+</style>
+</head>
+<body>
+<header class="band"><div class="wrap">
+  <div><svg class="logo" viewBox="0 0 182 26" role="img" aria-label="Sonitrol"><g fill="currentColor"><path d="M0 21.0184L4.32987 15.9828C6.95058 17.9533 10.0271 18.7195 12.8757 18.7195C14.3569 18.7195 14.9267 18.3911 14.9267 17.7343V17.6249C14.9267 16.968 14.1291 16.5302 11.5083 16.0923C6.03903 14.9976 1.25338 13.4651 1.25338 8.53896C1.25338 4.05075 4.89959 0.657227 11.6223 0.657227C16.294 0.657227 19.8263 1.75191 22.6749 3.83182L18.6868 9.08631C16.4079 7.44428 13.6733 6.78747 11.3944 6.78747C10.255 6.78747 9.68524 7.22534 9.68524 7.77268V7.88215C9.68524 8.53896 10.3689 8.97684 12.9896 9.41471C19.2565 10.5094 23.4725 12.2609 23.4725 16.968V17.0775C23.4725 22.0036 19.2565 25.0687 12.6478 25.0687C7.63425 24.9592 3.07649 23.6456 0 21.0184Z"/><path d="M53.0979 1.09473H60.7321L69.5058 11.3848V1.09473H77.5959V24.521H70.3034L61.1879 13.6836V24.521H53.0979V1.09473Z"/><path d="M86.9391 1.09473H78.7351V24.6305H86.9391V1.09473Z"/><path d="M95.0291 7.66284H87.8506V1.09473H110.411V7.66284H103.119V24.521H95.0291V7.66284Z"/><path d="M122.946 12.2605C124.883 12.2605 126.136 11.3848 126.136 9.96168V9.85221C126.136 8.31965 124.883 7.55337 123.06 7.55337H119.527V12.1511H122.946V12.2605ZM111.323 1.09473H123.287C127.617 1.09473 130.352 2.18941 132.061 3.83144C133.542 5.25453 134.34 7.00603 134.34 9.41434V9.52381C134.34 12.9173 132.517 15.3256 129.554 16.7487L135.252 24.7399H125.908L121.35 18.0624H121.237H119.527V24.7399H111.323V1.09473Z"/><path d="M152.799 12.9168C152.799 10.0706 150.862 7.55286 147.671 7.55286C144.595 7.55286 142.658 10.0706 142.658 12.8074V12.9168C142.658 15.6535 144.595 18.1713 147.785 18.1713C150.862 18.0618 152.799 15.6535 152.799 12.9168ZM134.34 12.9168C134.34 6.0203 140.151 0.546875 147.671 0.546875C155.192 0.546875 161.003 5.91084 161.003 12.6979V12.8074C161.003 19.5944 155.192 25.0678 147.671 25.0678C140.151 25.0678 134.34 19.7039 134.34 12.9168Z"/><path d="M161.8 1.09473H170.004V17.8434H181.512V24.521H161.8V1.09473Z"/><path d="M178.892 3.61232C179.234 3.61232 179.462 3.50285 179.462 3.17444C179.462 2.9555 179.234 2.73657 178.892 2.73657H178.208V3.50285H178.892V3.61232ZM177.753 2.40816H178.892C179.234 2.40816 179.462 2.51763 179.69 2.73657C179.804 2.84604 179.917 3.06497 179.917 3.28391C179.917 3.72178 179.69 3.94072 179.348 4.05019L180.031 5.03541H179.462L178.778 4.15966H178.208V5.03541H177.753V2.40816ZM181.057 3.72178C181.057 2.51763 180.031 1.53241 178.778 1.53241C177.525 1.53241 176.499 2.51763 176.499 3.72178C176.499 4.92594 177.525 5.91116 178.778 5.91116C180.031 5.91116 181.057 4.92594 181.057 3.72178ZM176.157 3.72178C176.157 2.40816 177.297 1.31348 178.664 1.31348C180.031 1.31348 181.171 2.40816 181.171 3.72178C181.171 5.03541 180.031 6.13009 178.664 6.13009C177.297 6.13009 176.157 5.03541 176.157 3.72178Z"/></g><g fill="#BA0C2F"><path d="M23.9283 8.75786L22.6749 9.96202H49.5657L48.3123 11.0567H21.4215L20.1681 12.2609H47.0589L45.8055 13.465H19.0287L17.7753 14.6692H44.5521L43.2988 15.8733H16.5219L15.2686 17.0775H42.1593L40.9059 18.2816H25.1817L33.0438 25.835H44.0964L51.9585 18.2816V7.55371L50.8191 8.75786H23.9283Z"/><path d="M44.0963 0H33.0438L25.1816 7.55333H51.9585L44.0963 0Z"/></g></svg>
+  <h1>Orlando Office</h1>
+  <p>Book the days you'll be in. The office fits 7 people, so a day closes when it's full.</p></div>
+  <div class="nav">
+    <button class="ghost" id="prev" aria-label="Previous week">‹ Prev</button>
+    <b id="range">This week</b>
+    <button class="ghost" id="next" aria-label="Next week">Next ›</button>
+    <button class="ghost" id="today">Today</button>
+  </div>
+</div></header>
+<main class="band"><div class="wrap">
+  <p id="status" role="status">Loading bookings…</p>
+  <div class="week" id="week"></div>
+  <section class="mine"><h2>Booked by you</h2><ul id="mine"><li class="empty">None booked yet.</li></ul></section>
+  <p class="note">Bookings are shared with everyone who has this page. You can book several people on the same day under different names, and cancel any booking you made. Anyone with edit rights can remove any booking.</p>
+</div></main>
+<script>
+{
+const CAP = 7;
+const DAYS = ['Mon','Tue','Wed','Thu','Fri'];
+const $ = id => document.getElementById(id);
+const pad = n => String(n).padStart(2,'0');
+const key = d => d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+const parse = k => { const [y,m,d] = k.split('-').map(Number); return new Date(y,m-1,d); };
+const monday = d => { const x = new Date(d.getFullYear(),d.getMonth(),d.getDate()); x.setDate(x.getDate()-((x.getDay()+6)%7)); return x; };
+const fmt = (d,o) => d.toLocaleDateString(undefined,o);
+const todayKey = key(new Date());
+
+let db = null, user = null, me = null, admin = false;
+let week = monday(new Date());
+let byDay = {};          // date -> [{id, uid, name}]
+let names = {};
+let busy = new Set();
+let openDay = null, draft = '';
+try{ draft = localStorage.getItem('office-name') || ''; }catch(e){}
+
+const status = (t, err) => { const s = $('status'); s.textContent = t || ''; s.className = err ? 'err' : ''; };
+
+function render(){
+  const end = new Date(week); end.setDate(end.getDate()+4);
+  $('range').textContent = fmt(week,{month:'short',day:'numeric'})+' – '+fmt(end,{month:'short',day:'numeric'});
+  const w = $('week'); w.textContent = '';
+  for (let i=0;i<5;i++){
+    const d = new Date(week); d.setDate(d.getDate()+i);
+    const k = key(d), list = byDay[k] || [], n = list.length;
+    const past = k < todayKey;
+    const el = document.createElement('article');
+    el.className = 'day'+(k===todayKey?' today':'')+(past?' past':'')+(n>=CAP?' full':'');
+    el.innerHTML = '<div class="dh"><h2></h2><span></span></div><div class="seats" aria-hidden="true"></div><div class="count"></div><ul class="who"></ul>';
+    el.querySelector('h2').textContent = DAYS[i];
+    el.querySelector('.dh span').textContent = fmt(d,{month:'short',day:'numeric'});
+    const seats = el.querySelector('.seats');
+    const ordered = [...list].sort((a,b) => (b.uid===me) - (a.uid===me));
+    for (let s=0;s<CAP;s++){ const c = document.createElement('div'); c.className = 'seat'+(s<n?(ordered[s].uid===me?' me':' t'):''); seats.append(c); }
+    const cnt = el.querySelector('.count');
+    cnt.textContent = n >= CAP ? 'Full' : (CAP-n)+' free';
+    const sm = document.createElement('small'); sm.textContent = n+' / '+CAP+' booked'; cnt.append(sm);
+    const ul = el.querySelector('.who');
+    if (!n){ const li = document.createElement('li'); li.className='empty'; li.textContent='Nobody yet'; ul.append(li); }
+    for (const b of ordered){
+      const li = document.createElement('li');
+      if (b.uid===me) li.className='me';
+      const nm = b.name || names[b.uid] || 'Someone';
+      const t = document.createElement('span'); t.textContent = nm; li.append(t);
+      if (!past && db && (b.uid===me || admin)){ const x = document.createElement('button'); x.className='x'; x.textContent = b.uid===me ? 'Cancel' : 'Remove'; x.disabled = busy.has(k); x.setAttribute('aria-label', x.textContent+' '+nm+' on '+DAYS[i]); x.onclick=()=>remove(b.id,k); li.append(x); }
+      ul.append(li);
+    }
+    if (openDay===k && n<CAP && !past && db && me){ el.append(nameForm(k, list)); w.append(el); continue; }
+    const btn = document.createElement('button');
+    btn.className='book'; btn.textContent = n>=CAP ? 'Day is full' : 'Book this day'; btn.disabled = n>=CAP; btn.onclick=()=>{ openDay=k; render(); };
+    if (past || !db || !me || busy.has(k)) btn.disabled = true;
+    if (busy.has(k)) btn.textContent = 'Saving…';
+    el.append(btn);
+    w.append(el);
+  }
+  const mineEl = $('mine'); mineEl.textContent = '';
+  const up = Object.keys(byDay).filter(k => k>=todayKey).sort().flatMap(k => byDay[k].filter(b=>b.uid===me).map(b => [k,b]));
+  if (!up.length){ const li=document.createElement('li'); li.className='empty'; li.textContent='None booked yet.'; mineEl.append(li); }
+  for (const [k,b] of up){ const li=document.createElement('li'); li.textContent = fmt(parse(k),{weekday:'short',month:'short',day:'numeric'})+' · '+(b.name||'Someone'); mineEl.append(li); }
+}
+
+const norm = s => String(s||'').trim().replace(/\s+/g,' ').toLowerCase();
+
+function nameForm(k, list){
+  if (list.some(b => norm(b.name) === norm(draft))) draft = '';
+  const f = document.createElement('form'); f.className = 'form';
+  f.innerHTML = '<label>Name</label><input autocomplete="name" maxlength="60" required><div class="row"><button type="submit" class="save">Confirm</button><button type="button" class="plain">Cancel</button></div>';
+  const inp = f.querySelector('input'); inp.id = 'name-'+k; f.querySelector('label').htmlFor = inp.id;
+  inp.value = draft;
+  inp.oninput = () => { draft = inp.value; };
+  inp.onkeydown = e => { if (e.key==='Escape'){ openDay = null; render(); } };
+  f.querySelector('.plain').onclick = () => { openDay = null; render(); };
+  f.onsubmit = e => {
+    e.preventDefault();
+    const nm = inp.value.trim().replace(/\s+/g,' ');
+    if (!nm){ inp.focus(); return; }
+    draft = nm; try{ localStorage.setItem('office-name', nm); }catch(err){}
+    openDay = null; book(k, nm);
+  };
+  requestAnimationFrame(() => { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); });
+  return f;
+}
+
+async function book(k, name){
+  if (busy.has(k)) return;
+  busy.add(k); render();
+  try{
+    const lock = db.doc('locks/'+k);
+    let got = await lock.acquire({holder:me, ttlMs:5000});
+    for (let i=0;!got.acquired && i<6;i++){ await new Promise(r=>setTimeout(r,400+Math.random()*400)); got = await lock.acquire({holder:me, ttlMs:5000}); }
+    if (!got.acquired) throw {message:'Someone else is booking this day right now. Try again in a moment.'};
+    const snap = await db.collection('bookings').where('date','==',k).get();
+    if (snap.docs.some(d => norm(d.data().name) === norm(name))){ status(name+' is already booked that day.', true); return; }
+    if (snap.size >= CAP){ status('Sorry, that day just filled up.', true); return; }
+    await db.collection('bookings').doc().set({date:k, uid:me, name, at:new Date().toISOString()});
+    status('Booked '+name+' for '+fmt(parse(k),{weekday:'long',month:'short',day:'numeric'})+'.');
+  }catch(e){
+    status(e.code==='invalid_argument' ? 'You can view bookings but not make them. Ask the page owner for Contributor access.' : (e.message || 'Could not save the booking.'), true);
+  }finally{ busy.delete(k); render(); }
+}
+
+async function remove(id,k){
+  busy.add(k); render();
+  try{ await db.doc('bookings/'+id).delete(); status('Booking removed.'); }
+  catch(e){ status(e.message || 'Could not remove the booking.', true); }
+  finally{ busy.delete(k); render(); }
+}
+
+async function resolveNames(){
+  if (!user) return;
+  const ids = [...new Set(Object.values(byDay).flat().filter(b=>!b.name).map(b=>b.uid))].filter(id => id && !(id in names));
+  if (!ids.length) return;
+  const ps = await user.profiles(ids);
+  for (const id of ids) names[id] = (ps && ps[id] && ps[id].name) || '';
+  render();
+}
+
+$('prev').onclick = () => { week.setDate(week.getDate()-7); week = new Date(week); render(); };
+$('next').onclick = () => { week.setDate(week.getDate()+7); week = new Date(week); render(); };
+$('today').onclick = () => { week = monday(new Date()); render(); };
+document.addEventListener('keydown', e => { if (e.target.tagName==='BUTTON' || e.target.tagName==='INPUT' || e.altKey || e.ctrlKey || e.metaKey) return; if (e.key==='ArrowLeft') $('prev').click(); if (e.key==='ArrowRight') $('next').click(); });
+
+render();
+
+(async () => {
+  user = await window.claude?.use('user').catch(()=>null);
+  db = await window.claude?.use('db').catch(()=>null);
+  if (!db){ status('Sign in to claude.ai to see and make bookings.', true); return; }
+  me = user ? await user.id() : null;
+  admin = user ? !!(await user.canEdit()) : false;
+  if (!me) status('Could not identify you, so booking is turned off.', true);
+  const since = new Date(); since.setDate(since.getDate()-60);
+  const timer = setTimeout(() => status('Bookings can’t be reached yet. Check your connection.', true), 10000);
+  db.collection('bookings').where('date','>=',key(since)).onSnapshot(snap => {
+    if (!snap.metadata.fromCache){ clearTimeout(timer); if ($('status').textContent.startsWith('Loading')) status(''); }
+    byDay = {};
+    for (const d of snap.docs){ const v = d.data(); if (typeof v.date!=='string' || typeof v.uid!=='string') continue; (byDay[v.date] ||= []).push({id:d.id, uid:v.uid, name: typeof v.name==='string' ? v.name.slice(0,60) : ''}); }
+    render(); resolveNames();
+  }, e => { clearTimeout(timer); status('Lost connection to bookings ('+e.code+'). Reload to try again.', true); });
+})();
+}
+</script>
+</body>
+</html>
