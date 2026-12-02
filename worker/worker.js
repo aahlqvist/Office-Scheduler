@@ -4,7 +4,9 @@
  * Routes:
  *   GET    /bookings?since=YYYY-MM-DD   list bookings from that date on
  *   POST   /bookings  {date, name}       book a seat (409 if full or name taken)
- *   DELETE /bookings/:id                 cancel a booking made by this browser
+ *   DELETE /bookings/:id                 cancel a booking made by this browser,
+ *                                        or any booking with a valid X-Admin-Key
+ *   GET    /admin                        200 if X-Admin-Key is the admin password
  *
  * Each browser sends a random id in the X-Client header. Its SHA-256 hash is
  * stored with the bookings it makes, so only that browser can cancel them.
@@ -25,7 +27,7 @@ export default {
     const cors = {
       'Access-Control-Allow-Origin': ALLOWED_ORIGINS.includes(origin) ? origin : ALLOWED_ORIGINS[0],
       'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type, X-Client',
+      'Access-Control-Allow-Headers': 'Content-Type, X-Client, X-Admin-Key',
       'Access-Control-Max-Age': '86400',
       'Vary': 'Origin',
     };
@@ -37,8 +39,18 @@ export default {
     const url = new URL(request.url);
     const client = request.headers.get('X-Client') || '';
     const owner = /^[\w-]{16,64}$/.test(client) ? await sha256(client) : null;
+    // Admin: the X-Admin-Key header must match the ADMIN_KEY secret
+    // (set with `wrangler secret put ADMIN_KEY`, at least 12 characters).
+    const adminKey = request.headers.get('X-Admin-Key') || '';
+    const isAdmin = !!adminKey && typeof env.ADMIN_KEY === 'string' && env.ADMIN_KEY.length >= 12
+      && await sameSecret(adminKey, env.ADMIN_KEY);
 
     try {
+      // ── admin check ──────────────────────────────────────────────────────
+      if (url.pathname === '/admin' && request.method === 'GET') {
+        return isAdmin ? json({ admin: true }) : json({ error: 'Wrong admin password.' }, 401);
+      }
+
       // ── list ─────────────────────────────────────────────────────────────
       if (url.pathname === '/bookings' && request.method === 'GET') {
         const since = url.searchParams.get('since') || '';
@@ -80,6 +92,12 @@ export default {
       // ── cancel ───────────────────────────────────────────────────────────
       const m = url.pathname.match(/^\/bookings\/([0-9a-f-]{36})$/);
       if (m && request.method === 'DELETE') {
+        if (isAdmin) {
+          const res = await env.DB.prepare('DELETE FROM bookings WHERE id = ?').bind(m[1]).run();
+          if (!res.meta.changes) return json({ error: 'Booking not found.' }, 404);
+          return json({ ok: true });
+        }
+        if (adminKey) return json({ error: 'Wrong admin password.' }, 401);
         if (!owner) return json({ error: 'Missing client id.' }, 400);
         const res = await env.DB.prepare('DELETE FROM bookings WHERE id = ? AND owner = ?').bind(m[1], owner).run();
         if (!res.meta.changes) return json({ error: 'Booking not found, or it was made from another browser.' }, 404);
@@ -98,6 +116,15 @@ const isDate = s => /^\d{4}-\d{2}-\d{2}$/.test(s);
 function daysFromToday(n) {
   const d = new Date(Date.now() + n * 86400000);
   return d.toISOString().slice(0, 10);
+}
+
+// Compare two secrets without leaking how much of them matched: hash both to
+// the same length, then compare every byte.
+async function sameSecret(a, b) {
+  const [x, y] = await Promise.all([sha256(a), sha256(b)]);
+  let diff = 0;
+  for (let i = 0; i < x.length; i++) diff |= x.charCodeAt(i) ^ y.charCodeAt(i);
+  return diff === 0;
 }
 
 async function sha256(s) {
