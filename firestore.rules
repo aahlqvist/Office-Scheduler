@@ -1,0 +1,44 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function dayPath(d) { return /databases/$(database)/documents/days/$(d); }
+
+    // One document per booking.
+    match /bookings/{id} {
+      allow read: if true;
+      allow create: if request.auth != null
+        && request.resource.data.keys().hasOnly(['date', 'uid', 'name', 'key', 'at'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.date is string
+        && request.resource.data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+        && request.resource.data.name.size() <= 60
+        && request.resource.data.key is string
+        && request.resource.data.at == request.time
+        // the name must be added to the day's list in the same write
+        && request.resource.data.key in getAfter(dayPath(request.resource.data.date)).data.names
+        && (!exists(dayPath(request.resource.data.date))
+            || !(request.resource.data.key in get(dayPath(request.resource.data.date)).data.names));
+      // only the browser that made a booking can cancel it
+      allow delete: if request.auth != null
+        && resource.data.uid == request.auth.uid
+        && !(resource.data.key in getAfter(dayPath(resource.data.date)).data.names);
+    }
+
+    // One document per day: the list of booked names, at most 7.
+    match /days/{day} {
+      allow read: if true;
+      allow create: if request.auth != null
+        && request.resource.data.keys().hasOnly(['names'])
+        && request.resource.data.names is list
+        && request.resource.data.names.size() == 1;
+      allow update: if request.auth != null
+        && request.resource.data.keys().hasOnly(['names'])
+        && request.resource.data.names is list
+        && request.resource.data.names.size() <= 7
+        && (request.resource.data.names.size() - resource.data.names.size()) in [1, -1];
+    }
+  }
+}

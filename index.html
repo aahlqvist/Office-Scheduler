@@ -95,10 +95,14 @@ main.band{padding-top:24px}
   <p id="status" role="status">Loading bookings…</p>
   <div class="week" id="week"></div>
   <section class="mine"><h2>Booked by you</h2><ul id="mine"><li class="empty">None booked yet.</li></ul></section>
-  <p class="note">Bookings are shared with everyone who has this page. You can book several people on the same day under different names, and cancel any booking you made. Anyone with edit rights can remove any booking.</p>
+  <p class="note">Bookings are visible to anyone with this link. You can book several people on the same day under different names, and cancel any booking made from this browser.</p>
 </div></main>
-<script>
-{
+<script type="module">
+import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js';
+import { getAuth, signInAnonymously, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js';
+import { getFirestore, collection, doc, query, where, onSnapshot, runTransaction, serverTimestamp } from 'https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js';
+import config from './firebase-config.js';
+
 const CAP = 7;
 const DAYS = ['Mon','Tue','Wed','Thu','Fri'];
 const $ = id => document.getElementById(id);
@@ -107,12 +111,12 @@ const key = d => d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
 const parse = k => { const [y,m,d] = k.split('-').map(Number); return new Date(y,m-1,d); };
 const monday = d => { const x = new Date(d.getFullYear(),d.getMonth(),d.getDate()); x.setDate(x.getDate()-((x.getDay()+6)%7)); return x; };
 const fmt = (d,o) => d.toLocaleDateString(undefined,o);
+const norm = s => String(s||'').trim().replace(/\s+/g,' ').toLowerCase().slice(0,60);
 const todayKey = key(new Date());
 
-let db = null, user = null, me = null, admin = false;
+let db = null, me = null;
 let week = monday(new Date());
-let byDay = {};          // date -> [{id, uid, name}]
-let names = {};
+let byDay = {};          // date -> [{id, uid, name, key}]
 let busy = new Set();
 let openDay = null, draft = '';
 try{ draft = localStorage.getItem('office-name') || ''; }catch(e){}
@@ -125,8 +129,7 @@ function render(){
   const w = $('week'); w.textContent = '';
   for (let i=0;i<5;i++){
     const d = new Date(week); d.setDate(d.getDate()+i);
-    const k = key(d), list = byDay[k] || [], n = list.length;
-    const past = k < todayKey;
+    const k = key(d), list = byDay[k] || [], n = list.length, past = k < todayKey;
     const el = document.createElement('article');
     el.className = 'day'+(k===todayKey?' today':'')+(past?' past':'')+(n>=CAP?' full':'');
     el.innerHTML = '<div class="dh"><h2></h2><span></span></div><div class="seats" aria-hidden="true"></div><div class="count"></div><ul class="who"></ul>';
@@ -137,15 +140,14 @@ function render(){
     for (let s=0;s<CAP;s++){ const c = document.createElement('div'); c.className = 'seat'+(s<n?(ordered[s].uid===me?' me':' t'):''); seats.append(c); }
     const cnt = el.querySelector('.count');
     cnt.textContent = n >= CAP ? 'Full' : (CAP-n)+' free';
-    const sm = document.createElement('small'); sm.textContent = n+' / '+CAP+' booked'; cnt.append(sm);
+    const sm = document.createElement('small'); sm.textContent = Math.min(n,CAP)+' / '+CAP+' booked'; cnt.append(sm);
     const ul = el.querySelector('.who');
     if (!n){ const li = document.createElement('li'); li.className='empty'; li.textContent='Nobody yet'; ul.append(li); }
     for (const b of ordered){
       const li = document.createElement('li');
       if (b.uid===me) li.className='me';
-      const nm = b.name || names[b.uid] || 'Someone';
-      const t = document.createElement('span'); t.textContent = nm; li.append(t);
-      if (!past && db && (b.uid===me || admin)){ const x = document.createElement('button'); x.className='x'; x.textContent = b.uid===me ? 'Cancel' : 'Remove'; x.disabled = busy.has(k); x.setAttribute('aria-label', x.textContent+' '+nm+' on '+DAYS[i]); x.onclick=()=>remove(b.id,k); li.append(x); }
+      const t = document.createElement('span'); t.textContent = b.name || 'Someone'; li.append(t);
+      if (!past && db && b.uid===me){ const x = document.createElement('button'); x.className='x'; x.textContent='Cancel'; x.disabled = busy.has(k); x.setAttribute('aria-label','Cancel '+t.textContent+' on '+DAYS[i]); x.onclick=()=>remove(b,k); li.append(x); }
       ul.append(li);
     }
     if (openDay===k && n<CAP && !past && db && me){ el.append(nameForm(k, list)); w.append(el); continue; }
@@ -162,10 +164,8 @@ function render(){
   for (const [k,b] of up){ const li=document.createElement('li'); li.textContent = fmt(parse(k),{weekday:'short',month:'short',day:'numeric'})+' · '+(b.name||'Someone'); mineEl.append(li); }
 }
 
-const norm = s => String(s||'').trim().replace(/\s+/g,' ').toLowerCase();
-
 function nameForm(k, list){
-  if (list.some(b => norm(b.name) === norm(draft))) draft = '';
+  if (list.some(b => b.key === norm(draft))) draft = '';
   const f = document.createElement('form'); f.className = 'form';
   f.innerHTML = '<label>Name</label><input autocomplete="name" maxlength="60" required><div class="row"><button type="submit" class="save">Confirm</button><button type="button" class="plain">Cancel</button></div>';
   const inp = f.querySelector('input'); inp.id = 'name-'+k; f.querySelector('label').htmlFor = inp.id;
@@ -175,7 +175,7 @@ function nameForm(k, list){
   f.querySelector('.plain').onclick = () => { openDay = null; render(); };
   f.onsubmit = e => {
     e.preventDefault();
-    const nm = inp.value.trim().replace(/\s+/g,' ');
+    const nm = inp.value.trim().replace(/\s+/g,' ').slice(0,60);
     if (!nm){ inp.focus(); return; }
     draft = nm; try{ localStorage.setItem('office-name', nm); }catch(err){}
     openDay = null; book(k, nm);
@@ -184,63 +184,68 @@ function nameForm(k, list){
   return f;
 }
 
+// The day document holds the list of booked names. Every booking and
+// cancellation updates it in the same transaction, so the 7-seat limit and
+// the duplicate-name check hold even when two people book at once.
 async function book(k, name){
   if (busy.has(k)) return;
   busy.add(k); render();
+  const nk = norm(name);
   try{
-    const lock = db.doc('locks/'+k);
-    let got = await lock.acquire({holder:me, ttlMs:5000});
-    for (let i=0;!got.acquired && i<6;i++){ await new Promise(r=>setTimeout(r,400+Math.random()*400)); got = await lock.acquire({holder:me, ttlMs:5000}); }
-    if (!got.acquired) throw {message:'Someone else is booking this day right now. Try again in a moment.'};
-    const snap = await db.collection('bookings').where('date','==',k).get();
-    if (snap.docs.some(d => norm(d.data().name) === norm(name))){ status(name+' is already booked that day.', true); return; }
-    if (snap.size >= CAP){ status('Sorry, that day just filled up.', true); return; }
-    await db.collection('bookings').doc().set({date:k, uid:me, name, at:new Date().toISOString()});
+    await runTransaction(db, async tx => {
+      const dayRef = doc(db, 'days', k);
+      const day = await tx.get(dayRef);
+      const names = day.exists() ? (day.data().names || []) : [];
+      if (names.includes(nk)) throw new Error(name+' is already booked that day.');
+      if (names.length >= CAP) throw new Error('Sorry, that day just filled up.');
+      tx.set(dayRef, { names: [...names, nk] });
+      tx.set(doc(collection(db, 'bookings')), { date:k, uid:me, name, key:nk, at: serverTimestamp() });
+    });
     status('Booked '+name+' for '+fmt(parse(k),{weekday:'long',month:'short',day:'numeric'})+'.');
-  }catch(e){
-    status(e.code==='invalid_argument' ? 'You can view bookings but not make them. Ask the page owner for Contributor access.' : (e.message || 'Could not save the booking.'), true);
-  }finally{ busy.delete(k); render(); }
-}
-
-async function remove(id,k){
-  busy.add(k); render();
-  try{ await db.doc('bookings/'+id).delete(); status('Booking removed.'); }
-  catch(e){ status(e.message || 'Could not remove the booking.', true); }
+  }catch(e){ status(e.code==='permission-denied' ? 'The booking was refused. Reload the page and try again.' : (e.message || 'Could not save the booking.'), true); }
   finally{ busy.delete(k); render(); }
 }
 
-async function resolveNames(){
-  if (!user) return;
-  const ids = [...new Set(Object.values(byDay).flat().filter(b=>!b.name).map(b=>b.uid))].filter(id => id && !(id in names));
-  if (!ids.length) return;
-  const ps = await user.profiles(ids);
-  for (const id of ids) names[id] = (ps && ps[id] && ps[id].name) || '';
-  render();
+async function remove(b, k){
+  busy.add(k); render();
+  try{
+    await runTransaction(db, async tx => {
+      const dayRef = doc(db, 'days', k);
+      const day = await tx.get(dayRef);
+      const names = day.exists() ? (day.data().names || []) : [];
+      tx.set(dayRef, { names: names.filter(n => n !== b.key) });
+      tx.delete(doc(db, 'bookings', b.id));
+    });
+    status('Booking for '+b.name+' cancelled.');
+  }catch(e){ status(e.message || 'Could not cancel the booking.', true); }
+  finally{ busy.delete(k); render(); }
 }
 
 $('prev').onclick = () => { week.setDate(week.getDate()-7); week = new Date(week); render(); };
 $('next').onclick = () => { week.setDate(week.getDate()+7); week = new Date(week); render(); };
 $('today').onclick = () => { week = monday(new Date()); render(); };
-document.addEventListener('keydown', e => { if (e.target.tagName==='BUTTON' || e.target.tagName==='INPUT' || e.altKey || e.ctrlKey || e.metaKey) return; if (e.key==='ArrowLeft') $('prev').click(); if (e.key==='ArrowRight') $('next').click(); });
+document.addEventListener('keydown', e => { if (['BUTTON','INPUT'].includes(e.target.tagName) || e.altKey || e.ctrlKey || e.metaKey) return; if (e.key==='ArrowLeft') $('prev').click(); if (e.key==='ArrowRight') $('next').click(); });
 
 render();
 
-(async () => {
-  user = await window.claude?.use('user').catch(()=>null);
-  db = await window.claude?.use('db').catch(()=>null);
-  if (!db){ status('Sign in to claude.ai to see and make bookings.', true); return; }
-  me = user ? await user.id() : null;
-  admin = user ? !!(await user.canEdit()) : false;
-  if (!me) status('Could not identify you, so booking is turned off.', true);
-  const since = new Date(); since.setDate(since.getDate()-60);
+if (!config || !config.apiKey){
+  status('Bookings aren’t connected yet: add the Firebase settings to firebase-config.js.', true);
+} else {
+  const app = initializeApp(config);
+  const auth = getAuth(app);
   const timer = setTimeout(() => status('Bookings can’t be reached yet. Check your connection.', true), 10000);
-  db.collection('bookings').where('date','>=',key(since)).onSnapshot(snap => {
-    if (!snap.metadata.fromCache){ clearTimeout(timer); if ($('status').textContent.startsWith('Loading')) status(''); }
-    byDay = {};
-    for (const d of snap.docs){ const v = d.data(); if (typeof v.date!=='string' || typeof v.uid!=='string') continue; (byDay[v.date] ||= []).push({id:d.id, uid:v.uid, name: typeof v.name==='string' ? v.name.slice(0,60) : ''}); }
-    render(); resolveNames();
-  }, e => { clearTimeout(timer); status('Lost connection to bookings ('+e.code+'). Reload to try again.', true); });
-})();
+  onAuthStateChanged(auth, u => { me = u ? u.uid : null; render(); });
+  signInAnonymously(auth).then(() => {
+    db = getFirestore(app);
+    const since = new Date(); since.setDate(since.getDate()-60);
+    onSnapshot(query(collection(db, 'bookings'), where('date', '>=', key(since))), snap => {
+      clearTimeout(timer);
+      if ($('status').textContent.startsWith('Loading')) status('');
+      byDay = {};
+      snap.forEach(d => { const v = d.data(); if (typeof v.date!=='string' || typeof v.uid!=='string') return; (byDay[v.date] ||= []).push({id:d.id, uid:v.uid, name: typeof v.name==='string' ? v.name.slice(0,60) : '', key: v.key}); });
+      render();
+    }, e => { clearTimeout(timer); status('Lost connection to bookings ('+e.code+'). Reload to try again.', true); });
+  }).catch(e => { clearTimeout(timer); status('Could not connect to bookings ('+(e.code||e.message)+').', true); });
 }
 </script>
 </body>
