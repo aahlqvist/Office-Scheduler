@@ -69,13 +69,38 @@ main.band{padding-top:24px}
 .form input:focus{outline:none;border-color:var(--acc)}
 .form .row{display:flex;gap:8px}.form .row button{flex:1}
 .save{background:var(--acc);color:#fff}.plain{background:transparent;color:var(--mute);border:1px solid var(--line)}
+.seg{display:flex;background:#ffffff1f;border-radius:12px;padding:3px}
+.seg button{min-height:38px;padding:0 14px;background:transparent;color:#c9cfda}
+.seg button:hover{color:#fff}
+.seg button[aria-pressed=true]{background:#fff;color:var(--band)}
+.month{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
+.month[hidden],.week[hidden]{display:none}
+.mh{font-weight:600;font-size:14px;color:var(--mute);padding:0 4px}
+.cell{display:flex;flex-direction:column;gap:6px;min-height:124px;padding:10px;border-radius:12px;border:1px solid var(--line);background:var(--panel);color:var(--ink);font:400 15px/1.3 "Red Hat Text",sans-serif;text-align:left;justify-content:flex-start}
+.cell:hover{border-color:var(--acc)}
+.cell.out{visibility:hidden}
+.cell.today{box-shadow:inset 0 0 0 2px var(--taken)}
+.cell.past{opacity:.55}
+.cell .top{display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.cell .num{font:700 20px/1 "Red Hat Display",sans-serif}
+.cell .n{font-size:13px;color:var(--mute);white-space:nowrap}
+.cell.full .n{color:var(--acc);font-weight:600}
+.bar{height:6px;border-radius:3px;background:var(--seat);overflow:hidden}
+.bar i{display:block;height:100%;background:var(--taken)}
+.cell.full .bar i{background:var(--acc)}
+.cell ul{list-style:none;margin:0;padding:0;font-size:13px}
+.cell li{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cell li.me{color:var(--acc);font-weight:600}
+.cell li.more{color:var(--mute)}
 .mine{margin-top:32px}
 .mine h2{font:700 24px "Red Hat Display",sans-serif;margin:0 0 10px}
 .mine ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:8px}
 .mine li{background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:8px 14px;font-weight:500;white-space:nowrap}
 .note{font-size:13px;color:var(--mute);margin-top:28px}
 @media(max-width:900px){.week{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:600px){.week{grid-template-columns:minmax(0,1fr)}.nav{width:100%}.nav b{flex:1}}
+@media(max-width:600px){.week{grid-template-columns:minmax(0,1fr)}.nav{width:100%}.nav b{flex:1}
+  .seg{width:100%}.seg button{flex:1}
+  .month{gap:4px}.cell{min-height:64px;padding:6px;gap:4px}.cell ul{display:none}.cell .top{flex-direction:column;gap:2px}.cell .n{font-size:12px}}
 @media(prefers-reduced-motion:no-preference){.seat{transition:background .25s}}
 </style>
 </head>
@@ -85,6 +110,7 @@ main.band{padding-top:24px}
   <h1>Orlando Office</h1>
   <p>Book the days you'll be in. The office fits 7 people, so a day closes when it's full.</p></div>
   <div class="nav">
+    <div class="seg" role="group" aria-label="View"><button id="vWeek" aria-pressed="true">Week</button><button id="vMonth" aria-pressed="false">Month</button></div>
     <button class="ghost" id="prev" aria-label="Previous week">‹ Prev</button>
     <b id="range">This week</b>
     <button class="ghost" id="next" aria-label="Next week">Next ›</button>
@@ -94,6 +120,7 @@ main.band{padding-top:24px}
 <main class="band"><div class="wrap">
   <p id="status" role="status">Loading bookings…</p>
   <div class="week" id="week"></div>
+  <div class="month" id="month" hidden></div>
   <section class="mine"><h2>Booked by you</h2><ul id="mine"><li class="empty">None booked yet.</li></ul></section>
   <p class="note">Bookings are visible to anyone with this link. You can book several people on the same day under different names, and cancel any booking made from this browser.</p>
 </div></main>
@@ -120,6 +147,10 @@ catch(e){ client = crypto.randomUUID(); }
 
 let db = false;          // true once the Worker has answered
 let week = monday(new Date());
+let month = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
+let view = 'week';
+try{ if (localStorage.getItem('office-view')==='month') view = 'month'; }catch(e){}
+let loadedSince = null;
 let byDay = {};          // date -> [{id, name, key, mine}]
 let busy = new Set();
 let openDay = null, draft = '';
@@ -128,6 +159,55 @@ try{ draft = localStorage.getItem('office-name') || ''; }catch(e){}
 const status = (t, err) => { const s = $('status'); s.textContent = t || ''; s.className = err ? 'err' : ''; };
 
 function render(){
+  $('vWeek').setAttribute('aria-pressed', view==='week');
+  $('vMonth').setAttribute('aria-pressed', view==='month');
+  $('week').hidden = view!=='week';
+  $('month').hidden = view!=='month';
+  $('prev').setAttribute('aria-label', 'Previous '+view);
+  $('next').setAttribute('aria-label', 'Next '+view);
+  if (view==='month') renderMonth(); else renderWeek();
+  renderMine();
+}
+
+function renderMonth(){
+  $('range').textContent = fmt(month,{month:'long',year:'numeric'});
+  const m = $('month'); m.textContent = '';
+  for (const d of DAYS){ const h = document.createElement('div'); h.className='mh'; h.textContent=d; m.append(h); }
+  const last = new Date(month.getFullYear(), month.getMonth()+1, 0);
+  for (let ws = monday(month); ws <= last; ws = new Date(ws.getFullYear(), ws.getMonth(), ws.getDate()+7)){
+    const days = DAYS.map((_,i) => new Date(ws.getFullYear(), ws.getMonth(), ws.getDate()+i));
+    if (!days.some(d => d.getMonth()===month.getMonth())) continue;   // month starts on a weekend
+    for (const d of days){
+      if (d.getMonth()!==month.getMonth()){ const p = document.createElement('div'); p.className='cell out'; p.setAttribute('aria-hidden','true'); m.append(p); continue; }
+      const k = key(d), list = byDay[k] || [], n = list.length, past = k < todayKey;
+      const c = document.createElement('button');
+      c.className = 'cell'+(k===todayKey?' today':'')+(past?' past':'')+(n>=CAP?' full':'');
+      c.innerHTML = '<div class="top"><span class="num"></span><span class="n"></span></div><div class="bar"><i></i></div><ul></ul>';
+      c.querySelector('.num').textContent = d.getDate();
+      c.querySelector('.n').textContent = n>=CAP ? 'Full' : n+' / '+CAP;
+      c.querySelector('.bar i').style.width = Math.min(100, n/CAP*100)+'%';
+      const ul = c.querySelector('ul');
+      const ordered = [...list].sort((a,b) => b.mine - a.mine);
+      for (const b of ordered.slice(0, n>4 ? 3 : 4)){ const li = document.createElement('li'); if (b.mine) li.className='me'; li.textContent = b.name || 'Someone'; ul.append(li); }
+      if (n>4){ const li = document.createElement('li'); li.className='more'; li.textContent = '+'+(n-3)+' more'; ul.append(li); }
+      c.setAttribute('aria-label', fmt(d,{weekday:'long',month:'long',day:'numeric'})+': '+n+' of '+CAP+' booked'+(n ? ', '+ordered.map(b=>b.name||'Someone').join(', ') : '')+(past||n>=CAP ? '' : '. Open to book.'));
+      c.onclick = () => {
+        week = monday(d); setView('week');
+        if (!past && n<CAP && db) openDay = k;
+        render();
+        $('week').scrollIntoView({block:'nearest'});
+      };
+      m.append(c);
+    }
+  }
+}
+
+function setView(v){
+  view = v;
+  try{ localStorage.setItem('office-view', v); }catch(e){}
+}
+
+function renderWeek(){
   const end = new Date(week); end.setDate(end.getDate()+4);
   $('range').textContent = fmt(week,{month:'short',day:'numeric'})+' – '+fmt(end,{month:'short',day:'numeric'});
   const w = $('week'); w.textContent = '';
@@ -162,6 +242,9 @@ function render(){
     el.append(btn);
     w.append(el);
   }
+}
+
+function renderMine(){
   const mineEl = $('mine'); mineEl.textContent = '';
   const up = Object.keys(byDay).filter(k => k>=todayKey).sort().flatMap(k => byDay[k].filter(b=>b.mine).map(b => [k,b]));
   if (!up.length){ const li=document.createElement('li'); li.className='empty'; li.textContent='None booked yet.'; mineEl.append(li); }
@@ -222,8 +305,9 @@ let loading = null;
 function load(){
   if (!API_URL) return Promise.resolve();
   if (loading) return loading;
-  const since = new Date(); since.setDate(since.getDate()-60);
+  const since = viewStart();
   loading = api('GET', '/bookings?since='+key(since)).then(rows => {
+    loadedSince = since;
     byDay = {};
     for (const r of Array.isArray(rows) ? rows : []){
       if (typeof r.date!=='string' || typeof r.id!=='string') continue;
@@ -238,9 +322,25 @@ function load(){
   return loading;
 }
 
-$('prev').onclick = () => { week.setDate(week.getDate()-7); week = new Date(week); render(); };
-$('next').onclick = () => { week.setDate(week.getDate()+7); week = new Date(week); render(); };
-$('today').onclick = () => { week = monday(new Date()); render(); };
+// Load from 60 days ago, or from earlier if the view has been moved back further.
+function viewStart(){
+  const s = new Date(); s.setDate(s.getDate()-60);
+  const shown = view==='month' ? monday(month) : week;
+  return shown < s ? new Date(shown) : s;
+}
+function moved(){ openDay = null; render(); if (loadedSince && viewStart() < loadedSince) load(); }
+
+$('prev').onclick = () => { if (view==='month') month = new Date(month.getFullYear(), month.getMonth()-1, 1); else week = new Date(week.getFullYear(), week.getMonth(), week.getDate()-7); moved(); };
+$('next').onclick = () => { if (view==='month') month = new Date(month.getFullYear(), month.getMonth()+1, 1); else week = new Date(week.getFullYear(), week.getMonth(), week.getDate()+7); moved(); };
+$('today').onclick = () => { const t = new Date(); week = monday(t); month = new Date(t.getFullYear(), t.getMonth(), 1); moved(); };
+$('vWeek').onclick = () => { if (view==='week') return; setView('week'); moved(); };
+$('vMonth').onclick = () => {
+  if (view==='month') return;
+  // open the month that holds most of the week being shown (its Wednesday)
+  const mid = new Date(week.getFullYear(), week.getMonth(), week.getDate()+2);
+  month = new Date(mid.getFullYear(), mid.getMonth(), 1);
+  setView('month'); moved();
+};
 document.addEventListener('keydown', e => { if (['BUTTON','INPUT'].includes(e.target.tagName) || e.altKey || e.ctrlKey || e.metaKey) return; if (e.key==='ArrowLeft') $('prev').click(); if (e.key==='ArrowRight') $('next').click(); });
 
 render();
