@@ -44,6 +44,18 @@ wrangler deploy
 const API_URL = 'https://office-scheduler.<your-subdomain>.workers.dev';
 ```
 
+## Admin
+
+An admin can remove anyone's booking, past ones included. The password is a Worker secret,
+never stored in this repository. Set or change it in the Cloudflare dashboard
+(**Workers & Pages > office-scheduler > Settings > Variables and Secrets > Add**, type **Secret**,
+name `ADMIN_KEY`, at least 12 characters), or from the `worker` folder with
+`wrangler secret put ADMIN_KEY`. Admin mode stays off until it is set.
+
+On the site, click **Admin** at the bottom of the page and enter the password. That browser stays
+in admin mode until **Leave admin mode**. Removing someone else's booking takes a second
+**Confirm** click.
+
 ## GitHub Pages
 
 Repository **Settings > Pages > Build and deployment**: Source **Deploy from a branch**,
