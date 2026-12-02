@@ -8,4 +8,4 @@ compatibility_date = "2024-11-01"
 [[d1_databases]]
 binding       = "DB"
 database_name = "office-scheduler"
-database_id   = "PASTE_D1_DATABASE_ID_HERE"
+database_id   = "99bf796c-0649-49e2-ad0c-212312aedcc1"
