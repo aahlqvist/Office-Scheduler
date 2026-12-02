@@ -97,11 +97,10 @@ main.band{padding-top:24px}
   <section class="mine"><h2>Booked by you</h2><ul id="mine"><li class="empty">None booked yet.</li></ul></section>
   <p class="note">Bookings are visible to anyone with this link. You can book several people on the same day under different names, and cancel any booking made from this browser.</p>
 </div></main>
-<script type="module">
-import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js';
-import { getAuth, signInAnonymously, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js';
-import { getFirestore, collection, doc, query, where, onSnapshot, runTransaction, serverTimestamp } from 'https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js';
-import config from './firebase-config.js';
+<script>
+{
+// The Cloudflare Worker's address, printed by `wrangler deploy` (no trailing slash).
+const API_URL = '';
 
 const CAP = 7;
 const DAYS = ['Mon','Tue','Wed','Thu','Fri'];
@@ -114,9 +113,14 @@ const fmt = (d,o) => d.toLocaleDateString(undefined,o);
 const norm = s => String(s||'').trim().replace(/\s+/g,' ').toLowerCase().slice(0,60);
 const todayKey = key(new Date());
 
-let db = null, me = null;
+// A random id for this browser: the Worker lets it cancel only its own bookings.
+let client = '';
+try{ client = localStorage.getItem('office-client') || ''; if (!client){ client = crypto.randomUUID(); localStorage.setItem('office-client', client); } }
+catch(e){ client = crypto.randomUUID(); }
+
+let db = false;          // true once the Worker has answered
 let week = monday(new Date());
-let byDay = {};          // date -> [{id, uid, name, key}]
+let byDay = {};          // date -> [{id, name, key, mine}]
 let busy = new Set();
 let openDay = null, draft = '';
 try{ draft = localStorage.getItem('office-name') || ''; }catch(e){}
@@ -136,8 +140,8 @@ function render(){
     el.querySelector('h2').textContent = DAYS[i];
     el.querySelector('.dh span').textContent = fmt(d,{month:'short',day:'numeric'});
     const seats = el.querySelector('.seats');
-    const ordered = [...list].sort((a,b) => (b.uid===me) - (a.uid===me));
-    for (let s=0;s<CAP;s++){ const c = document.createElement('div'); c.className = 'seat'+(s<n?(ordered[s].uid===me?' me':' t'):''); seats.append(c); }
+    const ordered = [...list].sort((a,b) => b.mine - a.mine);
+    for (let s=0;s<CAP;s++){ const c = document.createElement('div'); c.className = 'seat'+(s<n?(ordered[s].mine?' me':' t'):''); seats.append(c); }
     const cnt = el.querySelector('.count');
     cnt.textContent = n >= CAP ? 'Full' : (CAP-n)+' free';
     const sm = document.createElement('small'); sm.textContent = Math.min(n,CAP)+' / '+CAP+' booked'; cnt.append(sm);
@@ -145,21 +149,21 @@ function render(){
     if (!n){ const li = document.createElement('li'); li.className='empty'; li.textContent='Nobody yet'; ul.append(li); }
     for (const b of ordered){
       const li = document.createElement('li');
-      if (b.uid===me) li.className='me';
+      if (b.mine) li.className='me';
       const t = document.createElement('span'); t.textContent = b.name || 'Someone'; li.append(t);
-      if (!past && db && b.uid===me){ const x = document.createElement('button'); x.className='x'; x.textContent='Cancel'; x.disabled = busy.has(k); x.setAttribute('aria-label','Cancel '+t.textContent+' on '+DAYS[i]); x.onclick=()=>remove(b,k); li.append(x); }
+      if (!past && db && b.mine){ const x = document.createElement('button'); x.className='x'; x.textContent='Cancel'; x.disabled = busy.has(k); x.setAttribute('aria-label','Cancel '+t.textContent+' on '+DAYS[i]); x.onclick=()=>remove(b,k); li.append(x); }
       ul.append(li);
     }
-    if (openDay===k && n<CAP && !past && db && me){ el.append(nameForm(k, list)); w.append(el); continue; }
+    if (openDay===k && n<CAP && !past && db){ el.append(nameForm(k, list)); w.append(el); continue; }
     const btn = document.createElement('button');
     btn.className='book'; btn.textContent = n>=CAP ? 'Day is full' : 'Book this day'; btn.disabled = n>=CAP; btn.onclick=()=>{ openDay=k; render(); };
-    if (past || !db || !me || busy.has(k)) btn.disabled = true;
+    if (past || !db || busy.has(k)) btn.disabled = true;
     if (busy.has(k)) btn.textContent = 'Saving…';
     el.append(btn);
     w.append(el);
   }
   const mineEl = $('mine'); mineEl.textContent = '';
-  const up = Object.keys(byDay).filter(k => k>=todayKey).sort().flatMap(k => byDay[k].filter(b=>b.uid===me).map(b => [k,b]));
+  const up = Object.keys(byDay).filter(k => k>=todayKey).sort().flatMap(k => byDay[k].filter(b=>b.mine).map(b => [k,b]));
   if (!up.length){ const li=document.createElement('li'); li.className='empty'; li.textContent='None booked yet.'; mineEl.append(li); }
   for (const [k,b] of up){ const li=document.createElement('li'); li.textContent = fmt(parse(k),{weekday:'short',month:'short',day:'numeric'})+' · '+(b.name||'Someone'); mineEl.append(li); }
 }
@@ -184,41 +188,54 @@ function nameForm(k, list){
   return f;
 }
 
-// The day document holds the list of booked names. Every booking and
-// cancellation updates it in the same transaction, so the 7-seat limit and
-// the duplicate-name check hold even when two people book at once.
+async function api(method, path, body){
+  const res = await fetch(API_URL+path, {
+    method,
+    headers: { 'X-Client': client, ...(body ? {'Content-Type':'application/json'} : {}) },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Request failed ('+res.status+').');
+  return data;
+}
+
+// The Worker checks the 7-seat limit and duplicate names in the database
+// itself, so two people booking the last seat at once can't both get it.
 async function book(k, name){
   if (busy.has(k)) return;
   busy.add(k); render();
-  const nk = norm(name);
   try{
-    await runTransaction(db, async tx => {
-      const dayRef = doc(db, 'days', k);
-      const day = await tx.get(dayRef);
-      const names = day.exists() ? (day.data().names || []) : [];
-      if (names.includes(nk)) throw new Error(name+' is already booked that day.');
-      if (names.length >= CAP) throw new Error('Sorry, that day just filled up.');
-      tx.set(dayRef, { names: [...names, nk] });
-      tx.set(doc(collection(db, 'bookings')), { date:k, uid:me, name, key:nk, at: serverTimestamp() });
-    });
+    await api('POST', '/bookings', { date:k, name });
     status('Booked '+name+' for '+fmt(parse(k),{weekday:'long',month:'short',day:'numeric'})+'.');
-  }catch(e){ status(e.code==='permission-denied' ? 'The booking was refused. Reload the page and try again.' : (e.message || 'Could not save the booking.'), true); }
-  finally{ busy.delete(k); render(); }
+  }catch(e){ status(e.message === 'Failed to fetch' ? 'Could not reach the booking server. Check your connection.' : e.message, true); }
+  finally{ busy.delete(k); await load(); }
 }
 
 async function remove(b, k){
   busy.add(k); render();
-  try{
-    await runTransaction(db, async tx => {
-      const dayRef = doc(db, 'days', k);
-      const day = await tx.get(dayRef);
-      const names = day.exists() ? (day.data().names || []) : [];
-      tx.set(dayRef, { names: names.filter(n => n !== b.key) });
-      tx.delete(doc(db, 'bookings', b.id));
-    });
-    status('Booking for '+b.name+' cancelled.');
-  }catch(e){ status(e.message || 'Could not cancel the booking.', true); }
-  finally{ busy.delete(k); render(); }
+  try{ await api('DELETE', '/bookings/'+encodeURIComponent(b.id)); status('Booking for '+b.name+' cancelled.'); }
+  catch(e){ status(e.message === 'Failed to fetch' ? 'Could not reach the booking server. Check your connection.' : e.message, true); }
+  finally{ busy.delete(k); await load(); }
+}
+
+let loading = null;
+function load(){
+  if (!API_URL) return Promise.resolve();
+  if (loading) return loading;
+  const since = new Date(); since.setDate(since.getDate()-60);
+  loading = api('GET', '/bookings?since='+key(since)).then(rows => {
+    byDay = {};
+    for (const r of Array.isArray(rows) ? rows : []){
+      if (typeof r.date!=='string' || typeof r.id!=='string') continue;
+      const name = typeof r.name==='string' ? r.name.slice(0,60) : '';
+      (byDay[r.date] ||= []).push({ id:r.id, name, key:norm(name), mine:!!r.mine });
+    }
+    if (!db || $('status').classList.contains('err') && $('status').textContent.startsWith('Could not reach')) status('');
+    db = true;
+  }).catch(e => {
+    status(db ? 'Could not reach the booking server; showing the last bookings loaded.' : 'Could not reach the booking server. Check your connection.', true);
+  }).finally(() => { loading = null; render(); });
+  return loading;
 }
 
 $('prev').onclick = () => { week.setDate(week.getDate()-7); week = new Date(week); render(); };
@@ -228,24 +245,14 @@ document.addEventListener('keydown', e => { if (['BUTTON','INPUT'].includes(e.ta
 
 render();
 
-if (!config || !config.apiKey){
-  status('Bookings aren’t connected yet: add the Firebase settings to firebase-config.js.', true);
+if (!API_URL){
+  status('Bookings aren’t connected yet: set API_URL in index.html to the Cloudflare Worker’s address.', true);
 } else {
-  const app = initializeApp(config);
-  const auth = getAuth(app);
-  const timer = setTimeout(() => status('Bookings can’t be reached yet. Check your connection.', true), 10000);
-  onAuthStateChanged(auth, u => { me = u ? u.uid : null; render(); });
-  signInAnonymously(auth).then(() => {
-    db = getFirestore(app);
-    const since = new Date(); since.setDate(since.getDate()-60);
-    onSnapshot(query(collection(db, 'bookings'), where('date', '>=', key(since))), snap => {
-      clearTimeout(timer);
-      if ($('status').textContent.startsWith('Loading')) status('');
-      byDay = {};
-      snap.forEach(d => { const v = d.data(); if (typeof v.date!=='string' || typeof v.uid!=='string') return; (byDay[v.date] ||= []).push({id:d.id, uid:v.uid, name: typeof v.name==='string' ? v.name.slice(0,60) : '', key: v.key}); });
-      render();
-    }, e => { clearTimeout(timer); status('Lost connection to bookings ('+e.code+'). Reload to try again.', true); });
-  }).catch(e => { clearTimeout(timer); status('Could not connect to bookings ('+(e.code||e.message)+').', true); });
+  load();
+  // Pick up other people's bookings: every 15 s while the tab is visible, and on return to it.
+  setInterval(() => { if (document.visibilityState==='visible' && openDay===null) load(); }, 15000);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState==='visible') load(); });
+}
 }
 </script>
 </body>
