@@ -19,6 +19,7 @@ Live site: https://aahlqvist.github.io/Office-Scheduler/
 | `worker/wrangler.toml` | Worker settings, including the D1 database id. |
 | `claude-artifact.html` | The claude.ai artifact version, which stores bookings in Claude's artifact database. |
 | `logo.svg` | Sonitrol logo. |
+| `favicon.png` | Browser tab icon (72×72): the Sonitrol logo mark. |
 
 ## Cloudflare setup (once)
 
